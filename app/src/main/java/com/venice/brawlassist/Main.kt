@@ -23,16 +23,19 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 object Prefs {
-    private fun p(c: Context) = c.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+    lateinit var ctx: Context
+    private fun p() = ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE)
     var dodge: Boolean
-        get() = p(c).getBoolean("d", true); set(v) { p(c).edit().putBoolean("d", v).apply() }
+        get() = p().getBoolean("d", true)
+        set(v) { p().edit().putBoolean("d", v).apply() }
     var attack: Boolean
-        get() = p(c).getBoolean("a", true); set(v) { p(c).edit().putBoolean("a", v).apply() }
+        get() = p().getBoolean("a", true)
+        set(v) { p().edit().putBoolean("a", v).apply() }
 }
 
 object Shell {
-    fun root(): Boolean = run("su -c id").contains("uid=0")
-    fun run(cmd: String): String = try {
+    fun root(): Boolean = exec("su -c id").contains("uid=0")
+    fun exec(cmd: String): String = try {
         val p = Runtime.getRuntime().exec(arrayOf("sh", "-c", cmd))
         val o = BufferedReader(InputStreamReader(p.inputStream)).readText()
         p.waitFor(); o
@@ -61,7 +64,7 @@ object Bootstrap {
         push(ctx, "frida-inject")
         val js = File(ctx.filesDir, "dodge.js")
         ctx.assets.open("dodge.js").use { i -> js.outputStream().use { i.copyTo(it) } }
-        Shell.run("su -c 'cp ${js.absolutePath} $DIR/dodge.js'")
+        Shell.exec("su -c 'cp ${js.absolutePath} $DIR/dodge.js'")
         enableAccessibility(ctx)
         onStep("listo")
     }
@@ -88,30 +91,30 @@ object Bootstrap {
 
     private fun push(ctx: Context, name: String) {
         val src = File(ctx.filesDir, name)
-        Shell.run("su -c 'cp ${src.absolutePath} $DIR/$name'")
-        Shell.run("su -c 'chmod 755 $DIR/$name'")
+        Shell.exec("su -c 'cp ${src.absolutePath} $DIR/$name'")
+        Shell.exec("su -c 'chmod 755 $DIR/$name'")
     }
 
     fun start() {
-        Shell.run("su -c 'pkill -f frida-server'")
-        Shell.run("su -c '$DIR/frida-server -D'")
+        Shell.exec("su -c 'pkill -f frida-server'")
+        Shell.exec("su -c '$DIR/frida-server -D'")
         Thread.sleep(1200)
-        Shell.run("su -c 'rm -f $DIR/state'")
-        Shell.run("su -c '$DIR/frida-inject -n $PKG -s $DIR/dodge.js -e'")
+        Shell.exec("su -c 'rm -f $DIR/state'")
+        Shell.exec("su -c '$DIR/frida-inject -n $PKG -s $DIR/dodge.js -e'")
     }
 
     fun stop() {
-        Shell.run("su -c 'pkill -f frida-inject'")
-        Shell.run("su -c 'pkill -f frida-server'")
+        Shell.exec("su -c 'pkill -f frida-inject'")
+        Shell.exec("su -c 'pkill -f frida-server'")
     }
 
     private fun enableAccessibility(ctx: Context) {
         val svc = "${ctx.packageName}/${ctx.packageName}.DodgeAccessibilityService"
-        val cur = Shell.run("su -c 'settings get secure enabled_accessibility_services'")
+        val cur = Shell.exec("su -c 'settings get secure enabled_accessibility_services'")
             .trim().takeIf { it.isNotEmpty() && it != "null" } ?: ""
         val all = if (cur.contains(ctx.packageName)) cur else "$cur:$svc".trimStart(':')
-        Shell.run("su -c 'settings put secure enabled_accessibility_services $all'")
-        Shell.run("su -c 'settings put secure accessibility_enabled 1'")
+        Shell.exec("su -c 'settings put secure enabled_accessibility_services $all'")
+        Shell.exec("su -c 'settings put secure accessibility_enabled 1'")
     }
 }
 
@@ -152,6 +155,7 @@ class HudService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Prefs.ctx = applicationContext
         startForeground(1, notif())
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         lay = Layout(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
@@ -249,6 +253,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Prefs.ctx = applicationContext
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(56, 160, 56, 56)
         }
